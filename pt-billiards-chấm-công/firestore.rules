@@ -1,0 +1,245 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== HELPER PRIMITIVES ====================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function adminLockExists() {
+      return exists(/databases/$(database)/documents/system_state/admin_lock);
+    }
+
+    // ==================== ENTITY VALIDATION BLUEPRINTS ====================
+    function isValidAdminLock(data) {
+      return data.keys().hasAll(['hasAdmin', 'lockedAt'])
+        && data.keys().hasOnly(['hasAdmin', 'lockedAt'])
+        && data.hasAdmin == true
+        && data.lockedAt == request.time;
+    }
+
+    function isValidAdminMarker(data, uid) {
+      return data.keys().hasAll(['uid', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'createdAt'])
+        && data.uid is string
+        && data.uid == uid
+        && data.uid == request.auth.uid
+        && data.createdAt == request.time;
+    }
+
+    function isValidHourlyRate(role, rate) {
+      return rate is number && (
+        (role == 'admin' && rate == 0) ||
+        (role == 'staff' && rate in [16000, 17000, 18000])
+      );
+    }
+
+    function isValidUserPublic(data, uid) {
+      return data.keys().hasAll(['uid', 'fullName', 'username', 'role', 'authProvider', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'fullName', 'username', 'role', 'authProvider', 'hourlyRate', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid == uid
+        && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.fullName is string
+        && data.fullName.size() >= 1 && data.fullName.size() <= 100
+        && data.username is string
+        && data.username.size() >= 1 && data.username.size() <= 64
+        && data.role in ['admin', 'staff']
+        && data.authProvider in ['google', 'password']
+        && (!('hourlyRate' in data) || isValidHourlyRate(data.role, data.hourlyRate))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt'])
+        && data.uid is string
+        && data.uid == uid
+        && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.email is string
+        && data.email.size() <= 160
+        && data.createdAt is timestamp;
+    }
+
+    function isValidShiftRecord(data) {
+      return data.keys().hasAll([
+          'employeeId', 'employeeName', 'employeeHandle', 'workDate',
+          'shifts', 'baseHours', 'overtimeMinutes', 'totalMinutes',
+          'note', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'employeeId', 'employeeName', 'employeeHandle', 'workDate',
+          'shifts', 'baseHours', 'overtimeMinutes', 'totalMinutes',
+          'note', 'status', 'createdAt', 'reviewedAt'
+        ])
+        && data.employeeId is string
+        && data.employeeId.size() >= 1 && data.employeeId.size() <= 128
+        && data.employeeId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.employeeName is string
+        && data.employeeName.size() >= 1 && data.employeeName.size() <= 100
+        && data.employeeHandle is string
+        && data.employeeHandle.size() >= 1 && data.employeeHandle.size() <= 160
+        && data.workDate is string
+        && data.workDate.size() == 10
+        && data.workDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.shifts is list
+        && data.shifts.size() <= 3
+        && data.shifts.hasOnly(['morning', 'afternoon', 'evening'])
+        && (data.shifts.size() == 0 || data.shifts[0] is string)
+        && data.baseHours is number
+        && data.baseHours >= 0 && data.baseHours <= 15
+        && data.baseHours == data.shifts.size() * 5
+        && data.overtimeMinutes is number
+        && data.overtimeMinutes >= 0 && data.overtimeMinutes <= 180
+        && data.overtimeMinutes % 15 == 0
+        && data.totalMinutes is number
+        && data.totalMinutes == (data.baseHours * 60) + data.overtimeMinutes
+        && data.totalMinutes > 0
+        && data.note is string
+        && data.note.size() <= 300
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.createdAt is timestamp;
+    }
+
+    // ==================== COLLECTION RULES ====================
+
+    // 1. Singleton Admin Lock (Zero PII; readable so any device sees Admin lock status immediately)
+    match /system_state/{docId} {
+      allow get: if docId == 'admin_lock';
+      allow list: if false;
+      allow create: if isSignedIn()
+        && docId == 'admin_lock'
+        && isValidAdminLock(incoming())
+        && !adminLockExists()
+        && existsAfter(/databases/$(database)/documents/admins/$(request.auth.uid));
+      allow update, delete: if false;
+    }
+
+    // 2. Trusted Admin Marker (Strictly 1 document ever created atomically with admin_lock)
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && uid == request.auth.uid;
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidId(uid)
+        && uid == request.auth.uid
+        && isValidAdminMarker(incoming(), uid)
+        && !adminLockExists()
+        && existsAfter(/databases/$(database)/documents/system_state/admin_lock);
+      allow update, delete: if false;
+    }
+
+    // 3. Public Employee Roster (Non-PII display name, username, role)
+    //    ONLY Admin can list all staff or delete staff names/accounts!
+    match /users_public/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (uid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (
+        resource.data.uid == request.auth.uid ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+      allow create: if isSignedIn()
+        && isValidId(uid)
+        && uid == request.auth.uid
+        && isValidUserPublic(incoming(), uid)
+        && ('hourlyRate' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          incoming().role == 'staff' ||
+          (
+            incoming().role == 'admin'
+            && !adminLockExists()
+            && existsAfter(/databases/$(database)/documents/admins/$(request.auth.uid))
+          )
+        );
+      allow update: if isSignedIn()
+        && isValidId(uid)
+        && isValidUserPublic(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().role == existing().role
+        && incoming().authProvider == existing().authProvider
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'username', 'hourlyRate', 'updatedAt'])) ||
+          (uid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(uid) && uid != request.auth.uid;
+    }
+
+    // 4. Isolated PII Collection (Email) - Strictly Owner, Verified Email Match, or Admin only
+    match /users_private/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (
+        uid == request.auth.uid ||
+        isAdmin() ||
+        (request.auth.token.email_verified == true && existing().email == request.auth.token.email)
+      );
+      allow list: if isSignedIn() && (
+        resource.data.uid == request.auth.uid ||
+        (request.auth.token.email_verified == true && resource.data.email == request.auth.token.email) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+      allow create: if isSignedIn()
+        && isValidId(uid)
+        && uid == request.auth.uid
+        && isValidUserPrivate(incoming(), uid)
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(uid) && uid != request.auth.uid;
+    }
+
+    // 5. Shared Attendance & Overtime Records
+    match /shift_records/{recordId} {
+      allow get: if isSignedIn() && isValidId(recordId) && (
+        existing().employeeId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.employeeId == request.auth.uid ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+      allow create: if isSignedIn()
+        && isValidId(recordId)
+        && isValidShiftRecord(incoming())
+        && incoming().employeeId == request.auth.uid
+        && incoming().status == 'pending'
+        && !('reviewedAt' in incoming())
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/users_public/$(request.auth.uid));
+      allow update: if isAdmin()
+        && isValidId(recordId)
+        && isValidShiftRecord(incoming())
+        && incoming().employeeId == existing().employeeId
+        && incoming().createdAt == existing().createdAt
+        && incoming().reviewedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedAt']);
+      allow delete: if isSignedIn()
+        && isValidId(recordId)
+        && (
+          isAdmin() ||
+          (existing().employeeId == request.auth.uid && existing().status == 'pending')
+        );
+    }
+  }
+}
