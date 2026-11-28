@@ -1,0 +1,198 @@
+{
+  "entities": {
+    "AdminLock": {
+      "title": "AdminLock",
+      "description": "Singleton lock document ensuring only one Admin account can ever be registered across all devices.",
+      "type": "object",
+      "properties": {
+        "hasAdmin": {
+          "type": "boolean",
+          "description": "Always true once the sole Admin account has been registered."
+        },
+        "lockedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the Admin role was locked."
+        }
+      },
+      "required": ["hasAdmin", "lockedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Trusted server-verified role document marking the single Admin UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "createdAt"]
+    },
+    "UserPublicProfile": {
+      "title": "UserPublicProfile",
+      "description": "Non-PII staff or admin display profile persisted in the shared club roster.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "username": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "staff"]
+        },
+        "authProvider": {
+          "type": "string",
+          "enum": ["google", "password"]
+        },
+        "hourlyRate": {
+          "type": "number",
+          "description": "Hourly wage in VND for staff (16000, 17000, or 18000; 0 for admin)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "fullName", "username", "role", "authProvider", "hourlyRate", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII document storing the user's email address, accessible only to the owner or sole Admin.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "ShiftRecord": {
+      "title": "ShiftRecord",
+      "description": "Attendance and overtime submission for a working day at Billards Phi Thuyền Club.",
+      "type": "object",
+      "properties": {
+        "employeeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "employeeName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "employeeHandle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "workDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "shifts": {
+          "type": "array",
+          "description": "List of selected fixed 5h shifts: morning, afternoon, evening."
+        },
+        "baseHours": {
+          "type": "number"
+        },
+        "overtimeMinutes": {
+          "type": "number"
+        },
+        "totalMinutes": {
+          "type": "number"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "reviewedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "employeeId",
+        "employeeName",
+        "employeeHandle",
+        "workDate",
+        "shifts",
+        "baseHours",
+        "overtimeMinutes",
+        "totalMinutes",
+        "note",
+        "status",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/system_state/{docId}": {
+      "schema": { "$ref": "#/entities/AdminLock" },
+      "description": "Stores the singleton /system_state/admin_lock document preventing multiple Admin registrations across devices."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Trusted role lookup collection holding the single Admin UID."
+    },
+    "/users_public/{uid}": {
+      "schema": { "$ref": "#/entities/UserPublicProfile" },
+      "description": "Public employee roster profiles (display name, username, role) without PII."
+    },
+    "/users_private/{uid}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "PII-isolated collection holding user emails, readable only by owner or Admin."
+    },
+    "/shift_records/{recordId}": {
+      "schema": { "$ref": "#/entities/ShiftRecord" },
+      "description": "Shared attendance and overtime records for all employees."
+    }
+  }
+}
