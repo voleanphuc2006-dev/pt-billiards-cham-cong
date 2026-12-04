@@ -1,0 +1,70 @@
+@import "tailwindcss";
+
+@theme {
+  --color-pt-bg: #0b0c10;
+  --color-pt-surface: #121318;
+  --color-pt-card: #181a21;
+  --color-pt-elevated: #1f222b;
+  --color-pt-border: #2a2d38;
+  --color-pt-gold: #facc15;
+  --color-pt-gold-hover: #fde047;
+  --color-pt-amber: #eab308;
+
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    min-height: 100vh;
+    background-color: #0b0c10;
+    color: #f4f4f6;
+    font-family: var(--font-sans);
+    overflow-x: hidden;
+  }
+
+  button,
+  a,
+  input,
+  select {
+    font-family: inherit;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(0.85) sepia(0.45) saturate(3) hue-rotate(8deg);
+  cursor: pointer;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #121318;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2f3342;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #facc15;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
