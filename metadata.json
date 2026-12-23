@@ -1,0 +1,8 @@
+{
+  "name": "PT Billiards Chấm Công",
+  "description": "Hệ thống chấm công ca làm việc và làm thêm ngoài ca cho nhân viên và quản lý Billards Phi Thuyền Club.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
